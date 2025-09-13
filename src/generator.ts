@@ -1,12 +1,19 @@
+interface IWeight {
+  value: string;
+  weight: number;
+}
+
+interface DistributionResult {
+  value: string;
+  count: number;
+  weight: number;
+  percentage: number;
+}
+
 interface IDiceEntry {
   value: string;
   from: number; // integer
   to: number; // integer
-}
-
-interface IWeight {
-  value: string;
-  weight: number;
 }
 
 type ID100 = Array<IDiceEntry>;
@@ -21,46 +28,72 @@ Another way to think about this is that I have N (100 for a D100 die) elements t
 among M buckets of different sizes, proportionally to their sizes.
 */
 
-const generateD100 = (input: IWeight[]): ID100 => {
-  let sides = 100;
+export const generateD100 = (input: IWeight[]): ID100 => {
+  const distributionResult = distributeElements(100, input);
 
-  const totalWeight = input.reduce((currentTotal, { weight }) => currentTotal + weight, 0);
-  const percentages = input.map(({ value, weight }) => {
-    return { value, weight: weight / totalWeight };
-  });
-
-  const scaledUnadjustedIntegerWeights = percentages.map(({ value, weight }) => {
-    return { value, weight: Math.max(1, Math.round(weight * sides)) };
-  });
-
-  const totalUnadjusted = scaledUnadjustedIntegerWeights.reduce((total, { weight }) => total + weight, 0);
-
-  if (totalUnadjusted < 100) {
-    // We need to distribute some extra points.
-  } else if (totalUnadjusted > 100) {
-    // We have to take away some points.
-  }
-
-  const result = scaledUnadjustedIntegerWeights.reduce((diceEntries, { value, weight }): IDiceEntry[] => {
+  const d100 = distributionResult.reduce((diceEntries, distributionResult) => {
     const previousTo = (diceEntries.slice(-1).pop() || { to: 0 }).to;
 
     diceEntries.push({
-      value,
+      value: distributionResult.value,
       from: previousTo + 1,
-      to: previousTo + weight,
+      to: previousTo + distributionResult.count,
     });
+
     return diceEntries;
   }, [] as IDiceEntry[]);
 
-  console.log({ input, percentages, scaledUnadjustedIntegerWeights, totalUnadjusted, result });
-
-  return result;
+  return d100;
 };
 
-generateD100([
-  { value: "Rainy", weight: 20 },
-  { value: "Snowing", weight: 15 },
-  { value: "Overcast", weight: 30 },
-  { value: "Sunny", weight: 30 },
-  { value: "Eclipse", weight: 1 },
-]);
+/**
+ * Distributes elements across weighted buckets ensuring each bucket gets at least one element
+ * @param totalElements - Total number of elements to distribute
+ * @param buckets - Array of buckets with weights
+ * @returns Array of distribution results
+ */
+export function distributeElements(totalElements: number, buckets: IWeight[]): DistributionResult[] {
+  if (buckets.length === 0) {
+    throw new Error("At least one bucket is required");
+  }
+
+  if (totalElements < buckets.length) {
+    throw new Error("Total elements must be at least equal to the number of buckets");
+  }
+
+  const totalWeight = buckets.reduce((sum, bucket) => sum + bucket.weight, 0);
+  const results: DistributionResult[] = [];
+  let remaining = totalElements;
+
+  // Process all buckets except the last one
+  for (let i = 0; i < buckets.length - 1; i++) {
+    const bucket = buckets[i];
+    const proportion = bucket.weight / totalWeight;
+    let count = Math.max(1, Math.round(proportion * totalElements));
+
+    // Don't let this bucket take so much that remaining buckets can't get 1 each
+    const bucketsLeft = buckets.length - i;
+    const maxAllowed = remaining - (bucketsLeft - 1);
+    count = Math.min(count, maxAllowed);
+
+    results.push({
+      value: bucket.value,
+      count,
+      weight: bucket.weight,
+      percentage: (bucket.weight / totalWeight) * 100,
+    });
+
+    remaining -= count;
+  }
+
+  // Give all remaining elements to the last bucket
+  const lastBucket = buckets[buckets.length - 1];
+  results.push({
+    value: lastBucket.value,
+    count: remaining,
+    weight: lastBucket.weight,
+    percentage: (lastBucket.weight / totalWeight) * 100,
+  });
+
+  return results;
+}
